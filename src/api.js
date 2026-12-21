@@ -99,9 +99,14 @@ export const auth = {
 export function connectSocket() {
   // A function, so every reconnect sends a current token.
   const socket = io(SERVER || undefined, { auth: (cb) => token().then((t) => cb({ token: t })), transports: ['websocket', 'polling'] });
+  let retry;
+  const close = socket.close.bind(socket);
+  socket.close = () => { clearTimeout(retry); return close(); };
   // A rejected token never reconnects on its own (e.g. after a server restart): go back to login.
   socket.on('connect_error', (e) => {
     if (e.message === 'unauthorized') auth.logout().then(() => location.reload());
+    // The server refused for its own reasons (database busy): Socket.IO does not retry that by itself.
+    else if (!socket.active) retry = setTimeout(() => socket.connect(), 5000);
   });
   return socket;
 }
