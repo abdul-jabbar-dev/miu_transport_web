@@ -1,0 +1,9 @@
+node_modules
+road-cache.json*
+dist
+*.sqlite*
+.env
+web/android/app/build
+web/android/.gradle
+web/.cert
+node_modules

@@ -1,0 +1,6 @@
+{
+  "appId": "edu.university.unibus",
+  "appName": "UniBus",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" }
+}
