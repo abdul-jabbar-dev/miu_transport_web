@@ -252,3 +252,8 @@ button.sort { background: none; color: var(--text); width: 100%; text-align: lef
 .map-tools .scale-presets button { padding: 4px 8px; font-size: 12px; background: transparent; color: #334155; box-shadow: none; border: 0; border-radius: 7px; white-space: nowrap; }
 .map-tools .scale-presets button.on { background: var(--dark); color: #fff; }
 @media (max-width: 760px) { .map-tools .scale-presets button:not(.small) { min-height: 30px; min-width: 0; padding: 2px 6px; font-size: 11px; } }
+
+/* Native app download boxes (login page and student home) */
+.app-download { display: flex; flex-direction: column; gap: 4px; margin: 16px auto 0; max-width: 420px; padding: 14px 16px; border-radius: 14px; background: var(--accent, #0d443e); color: var(--on-brand, #fff); text-decoration: none; }
+.app-download span { font-size: 13px; opacity: 0.9; }
+.login .app-download { position: relative; }

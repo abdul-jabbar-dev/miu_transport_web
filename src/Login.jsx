@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { auth } from './api.js';
 import { ORG_NAME, markOf } from './brand.js';
+import AppDownload from './AppDownload.jsx';
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState('login');
@@ -34,6 +35,7 @@ export default function Login({ onLogin }) {
           {mode === 'login' ? 'New student? Register' : 'Have an account? Login'}
         </button>
       </form>
+      <AppDownload kind="driver" />
     </div>
   );
 }

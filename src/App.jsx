@@ -7,6 +7,7 @@ import Driver from './Driver.jsx';
 import Timetable from './Timetable.jsx';
 import History from './History.jsx';
 import Dashboard from './Dashboard.jsx';
+import AppDownload from './AppDownload.jsx';
 import { LiveProvider } from './useLiveBuses.jsx';
 
 // Students and drivers never need the admin code, so it is downloaded only when used.
@@ -70,7 +71,7 @@ export default function App() {
           {user.role === 'driver' && <Driver focus={focus} />}
           {user.role === 'student' && <StudentMap focus={focus} onSchedule={() => go('home')} />}
           {user.role === 'admin' && <Suspense fallback={<p className="muted page">Loading…</p>}><Admin tab={current} go={setPage} focus={focus} newTrip={newTrip} /></Suspense>}
-          {current === 'home' && !devLog && <div className="overlay"><Dashboard isAdmin={user.role === 'admin'} onMap={showOnMap} onNewTrip={user.role === 'admin' ? () => { setNewTrip((n) => n + 1); go('trips'); } : null} /></div>}
+          {current === 'home' && !devLog && <div className="overlay"><Dashboard isAdmin={user.role === 'admin'} onMap={showOnMap} onNewTrip={user.role === 'admin' ? () => { setNewTrip((n) => n + 1); go('trips'); } : null} />{user.role === 'student' && <AppDownload kind="student" />}</div>}
           {current === 'history' && !devLog && <div className="overlay"><History isAdmin={user.role === 'admin'} /></div>}
           {current === 'timetable' && !devLog && <div className="overlay"><Timetable /></div>}
           {devLog && user.role === 'admin' && <div className="overlay"><Suspense fallback={<p className="muted page">Loading…</p>}><DeveloperLog onBack={() => go(menu[0]?.[0])} /></Suspense></div>}
