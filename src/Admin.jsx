@@ -174,10 +174,14 @@ function Users({ d, run }) {
             <select aria-label={`Role of ${u.name}`} value={u.role} onChange={(e) => run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: { role: e.target.value } }), `Make ${u.email} a ${e.target.value}?`)()}>
               <option value="student">student</option><option value="driver">driver</option><option value="admin">admin</option>
             </select>) },
+          { key: 'faculty', label: 'Type', cell: (u) => u.role !== 'student' ? <span className="muted">—</span> : (
+            <select aria-label={`Type of ${u.name}`} value={u.faculty ? 'faculty' : 'student'} onChange={(e) => run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: { faculty: e.target.value === 'faculty' } }))()}>
+              <option value="student">Student</option><option value="faculty">Faculty / staff</option>
+            </select>) },
           { key: 'x', label: '', cell: (u) => <button className="ghost small" aria-label={`Delete ${u.name}`} onClick={run(() => api(`/admin/users/${u.id}`, { method: 'DELETE' }), `Delete ${u.email}?`)}>✕</button> },
         ]} />
       <h4>Register a new driver</h4>
-      <p className="muted small">Choose a password and give it to the driver with the email. To promote someone already listed, change their role above.</p>
+      <p className="muted small">Choose a password and give it to the driver with the email. To promote someone already listed, change their role above. Faculty or staff are students with the type “Faculty / staff”; only an admin can set it.</p>
       {done && <div className="summary">{done}</div>}
       <form className="row wrap" onSubmit={async (e) => {
         e.preventDefault();

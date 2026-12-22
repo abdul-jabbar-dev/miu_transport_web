@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { api, auth, SERVER, fmtDelay, BUS_STATUS } from './api.js';
 import BusMap from './BusMap.jsx';
@@ -7,6 +7,9 @@ import TripCard from './TripCard.jsx';
 import { useLiveBuses } from './useLiveBuses.jsx';
 import { isGoodFix, speedBetween, smoothParked, MAX_ERROR_M } from './accuracy.js';
 import { HEARTBEAT_MS, shouldResend } from './heartbeat.js';
+import { pathOf } from './line.js';
+import Tester from './Tester.jsx';
+import { tester, useTester } from './tester.js';
 
 const native = Capacitor.isNativePlatform();
 const BackgroundGeolocation = native ? registerPlugin('BackgroundGeolocation') : null;
@@ -18,6 +21,7 @@ export default function Driver({ focus }) {
   const [fix, setFix] = useState(null);
   const [sent, setSent] = useState(0);
   const { lines, lineOf, list, connected, socket, version } = useLiveBuses();
+  const tt = useTester();
   const watch = useRef(null);
   const wake = useRef(null);
   const last = useRef(null); // { fix, at, sentAt }
@@ -134,10 +138,18 @@ export default function Driver({ focus }) {
     );
   }
 
+  // Tester mode: the made-up positions go the same way as real ones. watch.current = 'fake' so that stop() knows we are sharing.
+  function startFake() {
+    startHeartbeat(sendWeb);
+    tester.attach((raw, jump) => { if (jump) last.current = null; onFix(raw, sendWeb); });
+    tester.run(true);
+    watch.current = 'fake';
+  }
+
   async function start() {
     setStatus('');
     setFinished(false);
-    try { await (native ? startNative() : startWeb()); setSharing(true); }
+    try { await (tt.on && me?.developer ? startFake() : native ? startNative() : startWeb()); setSharing(true); }
     catch (e) { setStatus(e.message || 'Could not start tracking'); }
   }
 
@@ -147,9 +159,11 @@ export default function Driver({ focus }) {
     last.current = null;
     rough.current = null;
     setWeak(null);
+    tester.run(false);
     if (watch.current != null) {
       if (tell) api('/driver/stop', { method: 'POST' }).then(() => api('/me')).then(setMe).catch((e) => setStatus(`Could not end the trip: ${e.message}`));
-      if (native) BackgroundGeolocation.removeWatcher({ id: watch.current });
+      if (watch.current === 'fake') { /* nothing to release */ }
+      else if (native) BackgroundGeolocation.removeWatcher({ id: watch.current });
       else navigator.geolocation.clearWatch(watch.current);
     }
     watch.current = null;
@@ -187,6 +201,8 @@ export default function Driver({ focus }) {
   }
   const endTrip = () => { if (!tripId || confirm('End this trip for everyone?')) stop(); };
   const others = buses.filter((b) => b.busId !== myBusId);
+  const tripLine = useMemo(() => pathOf(lineOf(mine)) ?? [], [lineOf(mine)?.key ?? mine?.trip?.id, version]); // eslint-disable-line
+  const tripStops = lineOf(mine)?.stops;
   const delay = fmtDelay(mine?.delaySec);
 
   return (
@@ -194,7 +210,8 @@ export default function Driver({ focus }) {
       <aside className="panel">
         <div className={`pill ${connected ? 'ok' : 'bad'}`}>{connected ? 'Live' : 'Reconnecting…'}</div>
         <h2 className="wide-only">Driver</h2>
-        {me && !me.bus && <div className="error">No ride is assigned to you. Choose one in the UniBus Driver app, or ask the admin.</div>}
+        {me?.developer && <Tester line={tripLine} stops={tripStops} buses={list} tripId={tripId} onStarted={() => api('/me').then(setMe).catch(() => {})} />}
+        {me && !me.bus && !me.developer && <div className="error">No ride is assigned to you. Choose one in the UniBus Driver app, or ask the admin.</div>}
         {me?.bus && <p className="wide-only">Bus: <strong>{me.bus.name}</strong> <span className="muted">({me.bus.plate})</span></p>}
         {tripId && <NextStops bus={mine} />}
         {tripId && <TripCard bus={mine} route={lineOf(mine)} />}
@@ -216,7 +233,8 @@ export default function Driver({ focus }) {
             {delay && !tripId && <p><strong>Timetable: {delay}</strong></p>}
             {fix && <p className="small">{fix.lat.toFixed(5)}, {fix.lng.toFixed(5)} · {Math.round((fix.speed ?? 0) * 3.6)} km/h{fix.accuracy != null && ` · ±${Math.round(fix.accuracy)} m`}</p>}
             {weak != null && (weak > 1000
-              ? <p className="error"><strong>Your bus is not live yet.</strong> This device has no GPS: it only guesses a place within {Math.round(weak / 1000)} km, so nothing is sent. Use the UniBus Driver app on a phone.</p>
+              ? <p className="error"><strong>Your bus is not live yet.</strong> The browser only gives an approximate place (±{Math.round(weak / 1000)} km), so nothing is sent.
+                {' '}On a phone: allow <strong>Precise</strong> location for this browser (Android: Settings → Apps → Chrome → Permissions → Location → turn on “Use precise location”), and in the browser’s site settings for this page. A laptop has no GPS: use the UniBus Driver app on a phone.</p>
               : <p className="error"><strong>Your bus is not live yet.</strong> Position is ±{Math.round(weak)} m, need {MAX_ERROR_M} m or better. Turn on GPS and go outside.</p>)}
             {!native && <p className="small">Keep this screen open: browsers stop tracking when the screen turns off. Use the Android app for background tracking.</p>}
           </div>
@@ -233,7 +251,8 @@ export default function Driver({ focus }) {
         ))}
       </aside>
 
-      <BusMap lines={lines} lineOf={lineOf} buses={buses} focus={focus} mainRoute={mine?.routeId} myBusId={myBusId} autoFollow={sharing ? myBusId : null} labels />
+      <BusMap lines={lines} lineOf={lineOf} buses={buses} focus={focus} mainRoute={mine?.routeId} myBusId={myBusId} autoFollow={sharing ? myBusId : null} labels
+        draw={me?.developer && tt.on && tt.mode === 'drawn' ? { on: tt.drawing, points: tt.drawn.points, onAdd: tester.addPoint } : null} />
     </div>
   );
 }

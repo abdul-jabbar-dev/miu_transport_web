@@ -100,16 +100,23 @@ const draw = { add: ({ target }) => {
 } };
 
 /** One route: soft shadow, white edge, colour, the driven part in grey, and dashes flowing the way a running bus goes. */
-function Line({ line, done, faded, moving }) {
+/**
+ * Every route is on the map, in three states (`phase`):
+ *  idle: no trip today, gray;  planned: a trip is made but has not started, its colour as a dash-dot line;  live: a running trip, full colour.
+ */
+function Line({ line, done, faded, moving, phase }) {
   const path = line.path ?? waypoints(line.stops).map((p) => [p.lat, p.lng]);
   if (path.length < 2) return null;
   const round = { lineCap: 'round', lineJoin: 'round', interactive: false };
+  if (phase === 'idle') return <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: '#9aa5b8', weight: faded ? 4 : 5.5, opacity: 0.55 }} />;
+  // Assigned but not started: the same colour as a dash-dot line. It becomes the solid, full line when the driver starts the trip.
+  if (phase === 'planned') return <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, lineCap: 'butt', color: line.color, weight: 5, opacity: 0.95, dashArray: '16 7 3 7' }} />;
   return (
     <>
-      {!faded && <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: '#0f172a', weight: 13, opacity: 0.14 }} />}
-      {!faded && <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: darker(line.color), weight: 10, opacity: 1 }} />}
-      <Polyline smoothFactor={0.3} positions={path} interactive={false} eventHandlers={faded ? undefined : draw} pathOptions={{ ...round, color: faded ? '#8b9ac0' : line.color, weight: faded ? 5 : 6.5, opacity: faded ? 0.7 : 1 }} />
-      {!faded && moving && <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: '#fff', weight: 3, opacity: 0.85, dashArray: '2 16', className: 'flow' }} />}
+      <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: '#0f172a', weight: 13, opacity: 0.14 }} />
+      <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: darker(line.color), weight: 10, opacity: 1 }} />
+      <Polyline smoothFactor={0.3} positions={path} interactive={false} eventHandlers={faded ? undefined : draw} pathOptions={{ ...round, color: line.color, weight: 6.5, opacity: 1 }} />
+      {moving && <Polyline smoothFactor={0.3} positions={path} interactive={false} pathOptions={{ ...round, color: '#fff', weight: 3, opacity: 0.85, dashArray: '2 16', className: 'flow' }} />}
       {!faded && done && <Polyline smoothFactor={0.3} positions={stretch(path, done)} interactive={false} pathOptions={{ ...round, color: '#cbd5e1', weight: 6.5, opacity: 1 }} />}
     </>
   );
@@ -136,6 +143,17 @@ function PanTo({ point, zoom }) {
   const map = useMap();
   useEffect(() => { if (point) map.setView([point.lat, point.lng], zoom, { animate: map.getZoom() === zoom }); }, [point, map]); // eslint-disable-line
   return null;
+}
+
+/** The debug driver's drawn test path: clicks add points while drawing is on. */
+function DrawPath({ draw }) {
+  useMapEvents({ click: (e) => { if (draw.on) draw.onAdd(e.latlng.lat, e.latlng.lng); } });
+  return (
+    <>
+      {draw.points.length > 1 && <Polyline positions={draw.points} interactive={false} pathOptions={{ color: '#d946ef', weight: 5, dashArray: '8 6' }} />}
+      {draw.points.map((p, i) => <CircleMarker key={i} center={p} radius={6} interactive={false} pathOptions={{ color: '#fff', weight: 2, fillColor: i === 0 ? '#16a34a' : '#d946ef', fillOpacity: 1 }} />)}
+    </>
+  );
 }
 
 /** While the student is choosing where they are, a tap on the map says so. */
@@ -207,8 +225,11 @@ function BusCard({ bus, route, me, following, onFollow, onClose }) {
  * lines / lineOf: from useLiveBuses. onlyRoute: hide the other routes. mainRoute: emphasise one.
  * preview: a trip being planned. children: an editor that takes the map over (no second map is made).
  */
-export default function BusMap({ lines, lineOf, buses: allBuses, focus, onlyRoute, mainRoute, preview, myStop, onPickStop, myBusId, autoFollow, labels, here, walkTo, onHere, children }) {
-  const { waiting } = useLiveBuses();
+export default function BusMap({ lines, lineOf, buses: allBuses, focus, onlyRoute, mainRoute, preview, myStop, onPickStop, myBusId, autoFollow, labels, here, walkTo, onHere, draw, children }) {
+  const { waiting, board } = useLiveBuses();
+  // A trip the admin made is "running" for the server at once, but until its driver sends a first position it is only planned.
+  const notYet = allBuses.filter((b) => b.waiting && b.trip).map((b) => b.trip.id).join();
+  const soon = useMemo(() => new Set((board?.trips ?? []).filter((t) => !t.active && !t.endedAt).map((t) => t.routeId)), [board]); // routes with a trip that is made but not running
   const [selected, setSelected] = useState(null);
   const [followId, setFollowId] = useState(null);
   const [fitRequest, setFitRequest] = useState(0);
@@ -267,7 +288,7 @@ export default function BusMap({ lines, lineOf, buses: allBuses, focus, onlyRout
   const ownKey = own && lineOf(own)?.key;
   const mainKey = preview?.key ?? (lines.some((l) => l.key === ownKey) ? ownKey : null);
   const shown = [...lines.filter((l) => (!only || l.id === only) && !(preview && l.id === preview.id)), ...(preview ? [preview] : [])]
-    .map((l) => ({ ...l, faded: main != null && (mainKey ? l.key !== mainKey : l.id !== main) }))
+    .map((l) => ({ ...l, faded: main != null && (mainKey ? l.key !== mainKey : l.id !== main), phase: l === preview ? 'live' : l.running ? (notYet.split(',').includes(String(l.tripId)) ? 'planned' : 'live') : soon.has(l.id) ? 'planned' : 'idle' }))
     .sort((a, b) => b.faded - a.faded); // the emphasised line is drawn last, on top
   const bright = shown.filter((l) => !l.faded);
   const points = (bright.length ? bright : shown).flatMap((l) => (l.path ?? waypoints(l.stops).map((p) => [p.lat, p.lng])));
@@ -289,6 +310,7 @@ export default function BusMap({ lines, lineOf, buses: allBuses, focus, onlyRout
         <TileLayer {...tileProps} />
         <ScaleControl imperial={false} position="bottomleft" />
         <Resize />
+        {draw && <DrawPath draw={draw} />}
         {editing ? children : <>
         <Fit points={points} request={fitKey} skip={!!following} />
         <Follow target={following} zoom={zoom} onStop={() => setFollowId(null)} />
@@ -303,7 +325,7 @@ export default function BusMap({ lines, lineOf, buses: allBuses, focus, onlyRout
           const named = !l.faded && show.names && main != null;
           return (
           <div key={`${l.key}-${l.faded}`}>
-            <Line line={l} done={progress?.done} faded={l.faded} moving={l.running} />
+            <Line line={l} done={progress?.done} faded={l.faded} moving={l.running} phase={l.phase} />
             {l.stops.map((s, i) => {
               const passed = !!progress?.passed?.includes(s.id);
               const start = i === 0, end = i === l.stops.length - 1 && i > 0;
